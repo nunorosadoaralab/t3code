@@ -4146,6 +4146,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { delegatedFrom: command.delegatedFrom }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
+      ...launchedBy(command),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -17724,3 +17725,14 @@ export const layer: Layer.Layer<
   // Layers memoize by reference, so this is the tracker ThreadLaunchService holds workspaces in.
   Layer.provide(Layer.merge(ThreadCommandExecutor.layer, WorktreeSetupTracker.layer)),
 );
+
+// An agent's t3_thread_launch sends the first message as itself; clients cannot, since
+// withCreationProvenance drops their initialMessage. Workflow steps belong to their run.
+function launchedBy(command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>): {
+  readonly launchedByThreadId?: ThreadId;
+} {
+  const sender = command.initialMessage?.senderThreadId;
+  return sender === undefined || sender === command.threadId || command.workflowRun !== undefined
+    ? {}
+    : { launchedByThreadId: sender };
+}

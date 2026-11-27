@@ -674,6 +674,60 @@ it.effect("retains automation and sender attribution while a message waits in th
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect("records the launching thread from the first message's sender", () => {
+  const harness = makeHarness({ runSetup: () => Effect.never });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launcher = ThreadId.make("thread:orchestrator");
+    const input = launchInput({
+      command: "command:launched-by",
+      thread: "thread:launched-by",
+      message: "Do the task",
+    });
+    const launched = yield* launches.launch({
+      ...input,
+      initialMessage: { ...input.initialMessage!, senderThreadId: launcher },
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    assert.equal(
+      (yield* threads.getThreadProjection(launched.threadId)).thread.launchedByThreadId,
+      launcher,
+    );
+
+    yield* threads.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("command:launched-by:rename"),
+      threadId: launched.threadId,
+      title: "Renamed",
+    });
+    yield* threads.dispatch({
+      type: "thread.pin",
+      commandId: CommandId.make("command:launched-by:pin"),
+      threadId: launched.threadId,
+    });
+    const after = yield* threads.getThreadProjection(launched.threadId);
+    assert.equal(after.thread.title, "Renamed");
+    assert.isNotNull(after.thread.pinnedAt ?? null);
+    assert.equal(after.thread.launchedByThreadId, launcher);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("leaves a thread launched without a sender unattributed", () => {
+  const harness = makeHarness({ runSetup: () => Effect.never });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launched = yield* launches.launch(
+      launchInput({ command: "command:no-sender", thread: "thread:no-sender", message: "Hi" }),
+    );
+    assert.isUndefined(
+      (yield* threads.getThreadProjection(launched.threadId)).thread.launchedByThreadId,
+    );
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("a run asked for a result stores what its agent submits once it fits the schema", () => {
   const harness = makeHarness({ runSetup: () => Effect.never });
   const outputSchema = {
