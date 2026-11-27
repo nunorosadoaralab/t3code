@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, NetworkIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { memo } from "react";
 
@@ -35,6 +35,7 @@ export const SidebarOrchestratorsHeader = memo(function SidebarOrchestratorsHead
         onClick={props.onToggle}
         className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
+        <NetworkIcon aria-hidden className="size-4 shrink-0 text-sidebar-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
           {gt("Orchestrators", { $context: "sidebar section of threads that launched others" })}
         </span>
