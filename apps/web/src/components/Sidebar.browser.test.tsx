@@ -1,6 +1,10 @@
 import appCss from "../index.css?inline";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import * as shelfHooks from "../state/olderSettledShelf";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/workspaceFocus";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -572,5 +576,76 @@ describe("sidebar settled pagination", () => {
     const loadedRows = screen.container.querySelectorAll("[data-thread-item]").length;
     await act(() => moreButton.click());
     expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(loadedRows);
+  });
+});
+
+describe("sidebar orchestrator groups", () => {
+  it("puts a launched thread from another project under its orchestrator", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const local = EnvironmentId.make("local");
+    const phcCode = project("phc-code");
+    const zoho = project("zoho");
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(local);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([local]);
+    vi.mocked(useProjects).mockReturnValue([phcCode, zoho]);
+    const launcher = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("launcher"),
+      projectId: phcCode.id,
+      title: "Orchestrate the requests",
+    });
+    const child = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("child"),
+      projectId: zoho.id,
+      title: "Quote for StabilClim",
+      hasPendingUserInput: true,
+      launchedByThreadId: launcher.id,
+    });
+    const unrelated = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("unrelated"),
+      projectId: zoho.id,
+      title: "Unrelated work",
+    });
+    vi.mocked(useQuietThreadShells).mockReturnValue([launcher, child, unrelated]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(local, phcCode.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByTestId("sidebar-orchestrators")).toBeVisible();
+    const rowOf = (id: string) =>
+      document.querySelector<HTMLElement>(
+        `[data-sidebar-row="${scopedThreadKey(scopeThreadRef(local, ThreadId.make(id)))}"]`,
+      );
+    expect(rowOf("launcher")?.dataset.sidebarParent).toBe("orchestrators");
+    expect(rowOf("child")?.dataset.sidebarParent).toMatch(/^orchestrator:/);
+    expect(rowOf("unrelated")?.dataset.sidebarParent).toMatch(/^folder:/);
+    const summary = screen.getByRole("button", {
+      name: "Threads launched by Orchestrate the requests: 1 need you",
+    });
+    await expect.element(summary).toHaveAttribute("aria-expanded", "true");
+
+    await userEvent.click(summary);
+
+    // Closed, the button keeps its name, counts included.
+    await expect.element(summary).toHaveAttribute("aria-expanded", "false");
+    expect(rowOf("child")).toBeNull();
   });
 });

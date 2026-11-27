@@ -610,6 +610,10 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's environment and PR line under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   navigationParent?: string | undefined;
+  // A folder row outside its project's folder, under the orchestrator that launched it.
+  showProject?: boolean | undefined;
+  // Threads this row launched that sit beside it in its orchestrator's group.
+  launchedCount?: number | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1285,7 +1289,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
 
   const diff = latestRunDiff(thread);
   // Only the trailing icons would remain, so the row moves them to the title line instead.
+  const showProjectInMeta =
+    props.showProject === true &&
+    variant === "folder-multiline" &&
+    props.projectDisplayName !== null;
   const metaLineEmpty =
+    !showProjectInMeta &&
     props.environmentLabel === null &&
     prBadge === null &&
     issueBadge === null &&
@@ -1293,6 +1302,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     runningTerminalIds.length === 0;
   const metaLine = metaLineEmpty ? null : (
     <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-secondary-label text-xs">
+      {showProjectInMeta ? (
+        <span className="min-w-0 shrink truncate">{props.projectDisplayName}</span>
+      ) : null}
       {props.environmentLabel !== null ? (
         <>
           <EnvironmentMachineIcon
@@ -1368,7 +1380,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
-                inFolder && "ps-9",
+                inFolder && (props.showProject === true ? "ps-12" : "ps-9"),
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1382,7 +1394,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder ? null : (
+            {inFolder ? (
+              props.showProject === true && props.project ? (
+                <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+              ) : null
+            ) : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -1397,6 +1413,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             )}
             {draftIndicator}
             {title}
+            {props.launchedCount ? (
+              <span
+                className="shrink-0 text-xs tabular-nums text-secondary-label"
+                aria-label={gt(
+                  "{count, plural, one {Launched {count} thread} other {Launched {count} threads}}",
+                  { count: props.launchedCount },
+                )}
+              >
+                +{props.launchedCount}
+              </span>
+            ) : null}
             {multiline ? titleLineIcons : null}
             {pinIndicator}
             {multiline ? null : terminalStatusIcon}

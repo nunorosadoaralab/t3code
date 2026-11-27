@@ -1,4 +1,6 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import {
   hasUnseenCompletion,
@@ -13,7 +15,8 @@ export interface SidebarOrchestratorGroup<T> {
   readonly children: readonly T[];
 }
 
-const keyOf = (environmentId: string, id: string) => `${environmentId}:${id}`;
+const keyOf = (environmentId: EnvironmentId, id: ThreadId) =>
+  scopedThreadKey(scopeThreadRef(environmentId, id));
 
 /**
  * Active threads grouped under the listed thread that launched them, one level deep:
