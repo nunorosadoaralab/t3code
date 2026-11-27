@@ -1,12 +1,20 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ChevronDownIcon, NetworkIcon } from "lucide-react";
-import { useGT } from "gt-react";
+import {
+  ChevronDownIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  MessageCircleQuestionIcon,
+  NetworkIcon,
+} from "lucide-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
 import { useUiStateStore } from "../../uiStateStore";
-import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { summarizeOrchestratorChildren } from "./orchestratorGroups";
 
 /** The Orchestrators group's tree row; its launcher rows name it as their parent. */
@@ -19,13 +27,46 @@ export function sidebarOrchestratorRowId(launcherKey: string) {
 
 const CHEVRON_CLASS_NAME = "size-3 shrink-0 text-sidebar-muted-foreground transition-transform";
 
-/** The boring sidebar's group of threads that launched others, above the project folders. */
+const DOT_CLASS_NAME = {
+  attention: "bg-warning",
+  failed: "bg-error",
+  unread: "bg-success",
+  working: "bg-info",
+} as const;
+
+// The same words a closed project folder reads after its name.
+const DOT_LABEL = {
+  attention: msg(", needs you", { $context: "project folder status, read after its name" }),
+  failed: msg(", failed", { $context: "project folder status, read after its name" }),
+  unread: msg(", done", { $context: "project folder status, read after its name" }),
+  working: msg(", working", { $context: "project folder status, read after its name" }),
+} as const;
+
+function useWithLocalVisits(threads: readonly EnvironmentThreadShell[]) {
+  const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
+  return threads.map((thread) => ({
+    ...thread,
+    lastVisitedAt: resolveThreadLastVisitedAt(
+      thread.lastVisitedAt,
+      localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
+    ),
+  }));
+}
+
+/**
+ * The boring sidebar's group of threads that launched others, above the project folders.
+ * Closed, it keeps a folder's status dot, since its threads have left their folders.
+ */
 export const SidebarOrchestratorsHeader = memo(function SidebarOrchestratorsHeader(props: {
   collapsed: boolean;
   count: number;
+  hiddenThreads: readonly EnvironmentThreadShell[];
   onToggle: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const hiddenThreads = useWithLocalVisits(props.hiddenThreads);
+  const dot = props.collapsed ? resolveSidebarFolderDot(hiddenThreads) : null;
   return (
     <li data-testid="sidebar-orchestrators" className="relative mt-2 list-none first:mt-0">
       <button
@@ -40,7 +81,22 @@ export const SidebarOrchestratorsHeader = memo(function SidebarOrchestratorsHead
           {gt("Orchestrators", { $context: "sidebar section of threads that launched others" })}
         </span>
         {props.collapsed ? (
-          <span className="text-xs tabular-nums text-sidebar-muted-foreground">{props.count}</span>
+          <>
+            <span className="sr-only">
+              {", "}
+              {gt("{count, plural, one {{count} orchestrator} other {{count} orchestrators}}", {
+                count: props.count,
+              })}
+            </span>
+            {dot ? (
+              <span className={cn("size-1.5 shrink-0 rounded-full", DOT_CLASS_NAME[dot])}>
+                <span className="sr-only">{m(DOT_LABEL[dot])}</span>
+              </span>
+            ) : null}
+            <span aria-hidden className="text-xs tabular-nums text-sidebar-muted-foreground">
+              {props.count}
+            </span>
+          </>
         ) : null}
         <ChevronDownIcon
           aria-hidden
@@ -52,8 +108,8 @@ export const SidebarOrchestratorsHeader = memo(function SidebarOrchestratorsHead
 });
 
 /**
- * Opens and closes one orchestrator's children. It stays while closed, so the
- * counts still say which of the hidden threads need you.
+ * Opens and closes one orchestrator's children. It stays while closed, so its counts
+ * still say which hidden threads need you, most urgent first, as a folder dot ranks them.
  */
 export const SidebarOrchestratorSummary = memo(function SidebarOrchestratorSummary(props: {
   launcherKey: string;
@@ -63,39 +119,35 @@ export const SidebarOrchestratorSummary = memo(function SidebarOrchestratorSumma
   onToggle: (launcherKey: string) => void;
 }) {
   const gt = useGT();
-  const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const summary = summarizeOrchestratorChildren(
-    props.childThreads.map((thread) => ({
-      ...thread,
-      lastVisitedAt: resolveThreadLastVisitedAt(
-        thread.lastVisitedAt,
-        localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
-      ),
-    })),
-  );
+  const summary = summarizeOrchestratorChildren(useWithLocalVisits(props.childThreads));
   const parts = [
     {
       count: summary.attention,
+      Icon: MessageCircleQuestionIcon,
       className: "text-warning-foreground",
       label: gt("{count} need you", { count: summary.attention }),
     },
     {
-      count: summary.working,
-      className: "text-info-foreground",
-      label: gt("{count} working", { count: summary.working }),
-    },
-    {
-      count: summary.done,
-      className: "text-success-foreground",
-      label: gt("{count} done", { count: summary.done }),
-    },
-    {
       count: summary.failed,
+      Icon: CircleAlertIcon,
       className: "text-error-foreground",
       label: gt("{count} failed", { count: summary.failed }),
     },
     {
+      count: summary.done,
+      Icon: CircleCheckIcon,
+      className: "text-success-foreground",
+      label: gt("{count} done", { count: summary.done }),
+    },
+    {
+      count: summary.working,
+      Icon: CircleDashedIcon,
+      className: "text-info-foreground",
+      label: gt("{count} working", { count: summary.working }),
+    },
+    {
       count: summary.idle,
+      Icon: null,
       className: "text-sidebar-muted-foreground",
       label: gt("{count} idle", { count: summary.idle }),
     },
@@ -105,24 +157,38 @@ export const SidebarOrchestratorSummary = memo(function SidebarOrchestratorSumma
       <button
         type="button"
         data-sidebar-row={sidebarOrchestratorRowId(props.launcherKey)}
-        data-sidebar-parent={ORCHESTRATORS_ROW_ID}
+        data-sidebar-parent={props.launcherKey}
         aria-expanded={!props.collapsed}
         onClick={() => props.onToggle(props.launcherKey)}
         className="flex h-6 w-full cursor-pointer items-center gap-1.5 rounded-(--control-radius) ps-9 pe-(--sidebar-row-content-inset) text-left text-xs outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span className="sr-only">
           {gt("Threads launched by {title}:", { title: props.title })}{" "}
+          {parts.map((part) => part.label).join(", ")}
         </span>
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
-          {parts.map((part, index) => (
-            <span key={part.className} className="inline-flex items-center gap-1.5">
-              {index > 0 ? (
-                <span aria-hidden className="text-sidebar-muted-foreground">
-                  ·
-                </span>
-              ) : null}
-              <span className={cn("tabular-nums", part.className)}>{part.label}</span>
-            </span>
+        <span aria-hidden className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
+          {parts.map((part) => (
+            <SharedTooltipTrigger
+              key={part.className}
+              label={part.label}
+              render={
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1 tabular-nums",
+                    part.className,
+                  )}
+                />
+              }
+            >
+              {part.Icon ? (
+                <>
+                  <part.Icon className="size-3" />
+                  {part.count}
+                </>
+              ) : (
+                part.label
+              )}
+            </SharedTooltipTrigger>
           ))}
         </span>
         <ChevronDownIcon

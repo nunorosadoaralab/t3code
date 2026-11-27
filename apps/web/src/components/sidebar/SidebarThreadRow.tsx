@@ -1357,6 +1357,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
+          // The guide that ties an orchestrator's children to it, as in a tree.
+          props.showProject === true &&
+            "relative before:pointer-events-none before:absolute before:inset-y-0 before:start-[2.375rem] before:border-s before:border-dashed before:border-sidebar-border",
           sortable?.isDragging && "relative z-20",
         )}
       >

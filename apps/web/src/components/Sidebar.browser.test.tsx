@@ -33,6 +33,7 @@ import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/en
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { useUiStateStore } from "../uiStateStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
@@ -580,38 +581,55 @@ describe("sidebar settled pagination", () => {
 });
 
 describe("sidebar orchestrator groups", () => {
-  it("puts a launched thread from another project under its orchestrator", async () => {
-    using stack = new DisposableStack();
+  const local = EnvironmentId.make("local");
+  const phcCode = project("phc-code");
+  const zoho = project("zoho");
+  const launcher = makeThreadFixture({
+    environmentId: local,
+    id: ThreadId.make("launcher"),
+    projectId: phcCode.id,
+    title: "Orchestrate the requests",
+  });
+  const child = makeThreadFixture({
+    environmentId: local,
+    id: ThreadId.make("child"),
+    projectId: zoho.id,
+    title: "Quote for StabilClim",
+    hasPendingUserInput: true,
+    launchedByThreadId: launcher.id,
+  });
+  const unrelated = makeThreadFixture({
+    environmentId: local,
+    id: ThreadId.make("unrelated"),
+    projectId: zoho.id,
+    title: "Unrelated work",
+  });
+  const rowOf = (id: string) =>
+    document.querySelector<HTMLElement>(
+      `[data-sidebar-row="${scopedThreadKey(scopeThreadRef(local, ThreadId.make(id)))}"]`,
+    );
+
+  async function renderBoring(threads: readonly EnvironmentThreadShell[], stack: DisposableStack) {
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
-    const local = EnvironmentId.make("local");
-    const phcCode = project("phc-code");
-    const zoho = project("zoho");
+    // Open/closed state persists across tests.
+    useUiStateStore.getState().setProjectExpanded("orchestrators", true);
     vi.mocked(usePrimaryEnvironmentId).mockReturnValue(local);
     vi.mocked(useConnectedEnvironmentIds).mockReturnValue([local]);
     vi.mocked(useProjects).mockReturnValue([phcCode, zoho]);
-    const launcher = makeThreadFixture({
-      environmentId: local,
-      id: ThreadId.make("launcher"),
-      projectId: phcCode.id,
-      title: "Orchestrate the requests",
-    });
-    const child = makeThreadFixture({
-      environmentId: local,
-      id: ThreadId.make("child"),
-      projectId: zoho.id,
-      title: "Quote for StabilClim",
-      hasPendingUserInput: true,
-      launchedByThreadId: launcher.id,
-    });
-    const unrelated = makeThreadFixture({
-      environmentId: local,
-      id: ThreadId.make("unrelated"),
-      projectId: zoho.id,
-      title: "Unrelated work",
-    });
-    vi.mocked(useQuietThreadShells).mockReturnValue([launcher, child, unrelated]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          local,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
@@ -622,18 +640,18 @@ describe("sidebar orchestrator groups", () => {
       routeDraftId: null,
       routeThreadRef: null,
     });
-
-    await using screen = await render(
+    return render(
       <SidebarProvider>
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
+  }
+
+  it("puts a launched thread from another project under its orchestrator", async () => {
+    using stack = new DisposableStack();
+    await using screen = await renderBoring([launcher, child, unrelated], stack);
 
     await expect.element(screen.getByTestId("sidebar-orchestrators")).toBeVisible();
-    const rowOf = (id: string) =>
-      document.querySelector<HTMLElement>(
-        `[data-sidebar-row="${scopedThreadKey(scopeThreadRef(local, ThreadId.make(id)))}"]`,
-      );
     expect(rowOf("launcher")?.dataset.sidebarParent).toBe("orchestrators");
     expect(rowOf("child")?.dataset.sidebarParent).toMatch(/^orchestrator:/);
     expect(rowOf("unrelated")?.dataset.sidebarParent).toMatch(/^folder:/);
@@ -647,5 +665,61 @@ describe("sidebar orchestrator groups", () => {
     // Closed, the button keeps its name, counts included.
     await expect.element(summary).toHaveAttribute("aria-expanded", "false");
     expect(rowOf("child")).toBeNull();
+  });
+
+  it("reads the summary in the folder dot's order of urgency", async () => {
+    using stack = new DisposableStack();
+    const failed = makeThreadFixture({
+      ...child,
+      id: ThreadId.make("failed"),
+      title: "Failed child",
+      hasPendingUserInput: false,
+      runtime: {
+        status: "failed",
+        activeRunId: null,
+        providerInstanceId: child.providerInstanceId,
+        providerName: "Codex",
+        lastError: "boom",
+        updatedAt: "2026-03-09T10:00:00.000Z",
+      },
+    });
+    await using screen = await renderBoring([launcher, failed, child], stack);
+
+    await expect
+      .element(
+        screen.getByRole("button", {
+          name: "Threads launched by Orchestrate the requests: 1 need you, 1 failed",
+        }),
+      )
+      .toBeVisible();
+  });
+
+  it("still says a hidden thread needs you when the Orchestrators group is closed", async () => {
+    using stack = new DisposableStack();
+    await using screen = await renderBoring([launcher, child, unrelated], stack);
+    const header = screen.getByRole("button", { name: "Orchestrators", exact: true });
+
+    await userEvent.click(header);
+
+    await expect
+      .element(screen.getByRole("button", { name: "Orchestrators, 1 orchestrator, needs you" }))
+      .toHaveAttribute("aria-expanded", "false");
+    expect(rowOf("child")).toBeNull();
+  });
+
+  it("shows a settled orchestrator as settled inside its group", async () => {
+    using stack = new DisposableStack();
+    const settledLauncher = makeThreadFixture({
+      ...launcher,
+      settledOverride: "settled",
+      settledAt: "2026-03-09T10:00:00.000Z",
+    });
+    await using screen = await renderBoring([settledLauncher, child, unrelated], stack);
+
+    await expect.element(screen.getByTestId("sidebar-orchestrators")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Orchestrate the requests, phc-code" }))
+      .toHaveAttribute("data-testid", "sidebar-row-slim");
+    expect(rowOf("launcher")?.dataset.sidebarParent).toBe("orchestrators");
   });
 });

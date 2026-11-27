@@ -6,15 +6,18 @@ import { groupSidebarThreadsByLauncher, summarizeOrchestratorChildren } from "./
 
 const local = EnvironmentId.make("local");
 
-function thread(id: string, launchedBy?: string, environmentId = local) {
+function thread(id: string, launchedBy?: string, environmentId = local, createdAt?: string) {
   return makeThreadFixture({
     environmentId,
     id: ThreadId.make(id),
     projectId: ProjectId.make(launchedBy === undefined ? "phc-code" : "zoho"),
     title: id,
     ...(launchedBy === undefined ? {} : { launchedByThreadId: ThreadId.make(launchedBy) }),
+    ...(createdAt === undefined ? {} : { createdAt }),
   });
 }
+
+const at = (minute: number) => `2026-11-27T10:${String(minute).padStart(2, "0")}:00.000Z`;
 
 const key = (value: { readonly environmentId: string; readonly id: string }) =>
   `${value.environmentId}:${value.id}`;
@@ -80,6 +83,24 @@ describe("groupSidebarThreadsByLauncher", () => {
     expect(result.groups).toEqual([]);
     expect(result.groupedKeys.size).toBe(0);
   });
+
+  // regression: groups followed their most recently messaged child and jumped under the pointer
+  it("orders groups newest launcher first and children by launch, each after its parent", () => {
+    const older = thread("older", undefined, local, at(1));
+    const newer = thread("newer", undefined, local, at(2));
+    const first = thread("first", "older", local, at(3));
+    const second = thread("second", "older", local, at(4));
+    const nested = thread("nested", "first", local, at(5));
+    const newerChild = thread("newer-child", "newer", local, at(6));
+    const active = [second, newerChild, nested, first, older, newer];
+    const result = groupSidebarThreadsByLauncher(active, active);
+    expect(result.groups.map((group) => group.launcher.id)).toEqual(["newer", "older"]);
+    expect(result.groups[1]!.children.map((child) => child.id)).toEqual([
+      "first",
+      "nested",
+      "second",
+    ]);
+  });
 });
 
 describe("summarizeOrchestratorChildren", () => {
@@ -123,5 +144,9 @@ describe("summarizeOrchestratorChildren", () => {
         seen,
       ]),
     ).toEqual({ attention: 1, working: 1, failed: 1, done: 1, idle: 1 });
+    // A child mid-turn but waiting on threads it launched is still working.
+    expect(
+      summarizeOrchestratorChildren([{ ...seen, runtime, blockedOnThreadWait: true }]),
+    ).toEqual({ attention: 0, working: 1, failed: 0, done: 0, idle: 0 });
   });
 });

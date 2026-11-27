@@ -8,7 +8,10 @@ import {
   resolveSidebarRowStatus,
 } from "../Sidebar.logic";
 
-type LaunchedThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "launchedByThreadId">;
+type LaunchedThread = Pick<
+  EnvironmentThreadShell,
+  "environmentId" | "id" | "launchedByThreadId" | "createdAt"
+>;
 
 export interface SidebarOrchestratorGroup<T> {
   readonly launcher: T;
@@ -19,9 +22,9 @@ const keyOf = (environmentId: EnvironmentId, id: ThreadId) =>
   scopedThreadKey(scopeThreadRef(environmentId, id));
 
 /**
- * Active threads grouped under the listed thread that launched them, one level deep:
- * a grandchild joins its root's group, and its parent counts it in `launchedCountByKey`.
- * A thread whose launcher is not listed, or whose launchers loop, stays out of every group.
+ * Active threads under their listed root launcher, one level deep; a parent counts its own
+ * in `launchedCountByKey`. Unlisted or looping launchers group nothing. Launch order keeps
+ * rows still: newest launcher first, children oldest first, each after its launcher.
  */
 export function groupSidebarThreadsByLauncher<T extends LaunchedThread>(
   listed: readonly T[],
@@ -71,7 +74,36 @@ export function groupSidebarThreadsByLauncher<T extends LaunchedThread>(
     }
   }
 
-  const groups = [...groupByRoot.values()];
+  const byLaunch = (left: T, right: T) => left.createdAt.localeCompare(right.createdAt);
+  const groups = [...groupByRoot.values()]
+    .map((group) => ({ launcher: group.launcher, children: inLaunchOrder(group) }))
+    .toSorted((left, right) => byLaunch(right.launcher, left.launcher));
+  function inLaunchOrder(group: { launcher: T; children: T[] }): T[] {
+    const rootKey = keyOf(group.launcher.environmentId, group.launcher.id);
+    const shownKeys = new Set(group.children.map((child) => keyOf(child.environmentId, child.id)));
+    // A child sits under its nearest shown ancestor; settled ones in between are skipped.
+    const shownParentKey = (child: T) => {
+      for (let next = launcherOf(child); next !== undefined; next = launcherOf(next)) {
+        const nextKey = keyOf(next.environmentId, next.id);
+        if (nextKey === rootKey || shownKeys.has(nextKey)) return nextKey;
+      }
+      return rootKey;
+    };
+    const childrenOf = new Map<string, T[]>();
+    for (const child of group.children.toSorted(byLaunch)) {
+      const parentKey = shownParentKey(child);
+      childrenOf.set(parentKey, [...(childrenOf.get(parentKey) ?? []), child]);
+    }
+    const ordered: T[] = [];
+    const visit = (key: string) => {
+      for (const child of childrenOf.get(key) ?? []) {
+        ordered.push(child);
+        visit(keyOf(child.environmentId, child.id));
+      }
+    };
+    visit(rootKey);
+    return ordered;
+  }
   const groupedKeys = new Set<string>();
   for (const group of groups) {
     groupedKeys.add(keyOf(group.launcher.environmentId, group.launcher.id));
@@ -96,7 +128,13 @@ export function summarizeOrchestratorChildren(children: ReadonlyArray<ChildStatu
     if (status === "input" || status === "approval" || status === "request" || status === "limited")
       summary.attention += 1;
     else if (status === "failed") summary.failed += 1;
-    else if (status === "working" || status === "preparing") summary.working += 1;
+    else if (
+      status === "working" ||
+      status === "preparing" ||
+      // Waiting on threads it launched is still this turn.
+      (status === "waiting" && child.runtime?.status === "running")
+    )
+      summary.working += 1;
     else if (status === "ready" && hasUnseenCompletion(child)) summary.done += 1;
     else summary.idle += 1;
   }

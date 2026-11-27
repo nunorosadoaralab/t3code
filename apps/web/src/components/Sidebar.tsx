@@ -557,29 +557,20 @@ function useSidebarThreads(input: {
     folderGroups === null
       ? null
       : groupSidebarThreadsByLauncher(partition.visibleThreads, activeThreads);
-  const orchestratorsCollapsed = !resolveProjectExpanded(projectExpandedById, [
-    ORCHESTRATORS_ROW_ID,
-  ]);
+  // Open unless closed by hand: the legacy "all folders closed" default would hide what needs you.
+  const orchestratorsCollapsed = projectExpandedById[ORCHESTRATORS_ROW_ID] === false;
   const orchestratorGroups = (launches?.groups ?? []).map((group) => {
     const launcherKey = threadShellKey(group.launcher);
     const collapsed =
       orchestratorsCollapsed ||
-      !resolveProjectExpanded(projectExpandedById, [sidebarOrchestratorRowId(launcherKey)]);
+      projectExpandedById[sidebarOrchestratorRowId(launcherKey)] === false;
     const children = collapsed
       ? routeThreadOnly(group.children, routeRowThreadKey)
       : group.children;
     const launcherShown = !orchestratorsCollapsed || launcherKey === routeRowThreadKey;
-    const launcherSection: SidebarSection = pinnedThreads.includes(group.launcher)
-      ? "pinned"
-      : snoozedThreads.includes(group.launcher)
-        ? "snoozed"
-        : settledThreads.includes(group.launcher)
-          ? "settled"
-          : "active";
     return {
       launcher: group.launcher,
       launcherKey,
-      launcherSection,
       launcherShown,
       allChildren: group.children,
       collapsed,
@@ -587,6 +578,11 @@ function useSidebarThreads(input: {
       rows: [...(launcherShown ? [group.launcher] : []), ...children],
     };
   });
+  const orchestratorsHiddenThreads = orchestratorsCollapsed
+    ? orchestratorGroups
+        .flatMap((group) => [group.launcher, ...group.allChildren])
+        .filter((thread) => threadShellKey(thread) !== routeRowThreadKey)
+    : EMPTY_THREADS;
   const liftedLauncherKeys = new Set(orchestratorGroups.map((group) => group.launcherKey));
   const withoutLifted = (list: readonly EnvironmentThreadShell[]) =>
     liftedLauncherKeys.size === 0
@@ -670,11 +666,12 @@ function useSidebarThreads(input: {
     pinnedThreads: withoutLifted(pinnedThreads),
     orchestratorGroups,
     orchestratorsCollapsed,
+    orchestratorsHiddenThreads,
     launchedCountByKey: launches?.launchedCountByKey ?? EMPTY_LAUNCHED_COUNTS,
     toggleOrchestrators: () => setProjectExpanded([ORCHESTRATORS_ROW_ID], orchestratorsCollapsed),
     toggleOrchestratorGroup: (launcherKey: string) => {
-      const keys = [sidebarOrchestratorRowId(launcherKey)];
-      setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
+      const key = sidebarOrchestratorRowId(launcherKey);
+      setProjectExpanded([key], projectExpandedById[key] === false);
     },
     renderedSettledThreads: withoutLifted(renderedSettledThreads),
     visibleSnoozedThreads: withoutLifted(visibleSnoozedThreads),
@@ -1422,6 +1419,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleProjectFolder,
     orchestratorGroups,
     orchestratorsCollapsed,
+    orchestratorsHiddenThreads,
     launchedCountByKey,
     toggleOrchestrators,
     toggleOrchestratorGroup,
@@ -3575,19 +3573,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
                       showProject?: boolean,
+                      // A settled or snoozed orchestrator keeps its shelf's look in its group.
+                      shelfLook?: boolean,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
-                      const rowVariant = folderRow
-                        ? folderRowsMultiline
-                          ? "folder-multiline"
-                          : "folder"
-                        : isCard
-                          ? "card"
-                          : "slim";
+                      const rowVariant = shelfLook
+                        ? "slim"
+                        : folderRow
+                          ? folderRowsMultiline
+                            ? "folder-multiline"
+                            : "folder"
+                          : isCard
+                            ? "card"
+                            : "slim";
                       return (
                         <SortableThreadRow
                           key={threadKey}
@@ -3709,17 +3711,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="orchestrators"
                               collapsed={orchestratorsCollapsed}
                               count={orchestratorGroups.length}
+                              hiddenThreads={orchestratorsHiddenThreads}
                               onToggle={toggleOrchestrators}
                             />,
                           );
                         }
-                        for (const group of orchestratorGroups) {
+                        for (const [index, group] of orchestratorGroups.entries()) {
+                          if (index > 0 && !orchestratorsCollapsed) {
+                            items.push(
+                              <li
+                                key={`orchestrator-gap:${group.launcherKey}`}
+                                aria-hidden
+                                className="h-1.5 list-none"
+                              />,
+                            );
+                          }
                           if (group.launcherShown) {
+                            const section = sectionByThreadKey.get(group.launcherKey) ?? "active";
                             items.push(
                               renderThreadRow(
                                 group.launcher,
-                                group.launcherSection,
+                                section,
                                 ORCHESTRATORS_ROW_ID,
+                                false,
+                                section === "settled" || section === "snoozed",
                               ),
                             );
                           }
