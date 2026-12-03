@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-off maintenance script run by hand with node.
-// Local fork (PHCD20260166): fills launchedByThreadId on threads launched before the fork,
+// Orchestrators fork: fills launchedByThreadId on threads launched before the fork,
 // from their first message's sender. Dry run by default; --apply only with the app closed.
 // It writes the projection only, so a projection rebuild would drop these values again.
 import * as NodeFS from "node:fs";

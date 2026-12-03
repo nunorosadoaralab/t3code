@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> **Unofficial fork.** This repository is an unofficial fork of the T3 Code source code. It is not affiliated with, endorsed by or maintained by T3 Tools, Inc. Official releases: [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code).
+>
+> This branch adds orchestrator groups to the sidebar. No builds are published here; see [docs/operations/fork-orchestrators.md](docs/operations/fork-orchestrators.md).
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
