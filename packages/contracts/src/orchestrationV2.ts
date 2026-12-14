@@ -603,6 +603,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   /** Local branches from a previous move. The original child threads stay on the source. */
   movedSubagentBranches: Schema.optional(Schema.Array(GitRefName)),
+  /** The thread whose agent launched this one with t3_thread_launch. */
+  launchedByThreadId: Schema.optional(ThreadId),
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(
     Schema.Union([
@@ -2670,6 +2672,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
+  launchedByThreadId: Schema.optional(ThreadId),
   latestRunId: Schema.NullOr(RunId),
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2768,6 +2771,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   delegatedFrom: OrchestrationV2ThreadShell.fields.delegatedFrom,
   workflowRun: OrchestrationV2ThreadShell.fields.workflowRun,
   handoff: OrchestrationV2ThreadShell.fields.handoff,
+  launchedByThreadId: OrchestrationV2ThreadShell.fields.launchedByThreadId,
   latestRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestRunId),
   latestRunRequestedAt: OrchestrationV2ThreadShell.fields.latestRunRequestedAt,
   latestRunStartedAt: OrchestrationV2ThreadShell.fields.latestRunStartedAt,

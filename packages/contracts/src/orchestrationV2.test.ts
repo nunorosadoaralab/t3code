@@ -16,6 +16,7 @@ import {
 } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
+  OrchestrationV2AppThreadJson,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
@@ -411,6 +412,43 @@ describe("orchestration V2 contracts", () => {
     expect(runtimeThread.pendingBackgroundTasks).toEqual([]);
     expect(runtimeThread.contextUsage).toBeNull();
     expect(runtimeThread.nativeMetadata).toBeNull();
+  });
+});
+
+describe("launching thread", () => {
+  const thread = {
+    id: "thread-child",
+    projectId: "project-test",
+    title: "Child",
+    providerInstanceId: "codex",
+    modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: "thread-child", parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "agent",
+    creationSource: "mcp",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    archivedAt: null,
+    deletedAt: null,
+  };
+
+  it("stores the thread that launched a thread", () => {
+    const decode = Schema.decodeUnknownSync(OrchestrationV2AppThreadJson);
+    expect(
+      decode({ ...thread, launchedByThreadId: "thread-orchestrator" }).launchedByThreadId,
+    ).toBe("thread-orchestrator");
+    expect(decode(thread).launchedByThreadId).toBeUndefined();
+  });
+
+  // A build without the field reads the thread as one with an unknown key.
+  it("reads a stored thread with a key this build does not know", () => {
+    const decode = Schema.decodeUnknownSync(OrchestrationV2AppThreadJson);
+    expect(decode({ ...thread, futureField: 1 }).id).toBe("thread-child");
   });
 });
 

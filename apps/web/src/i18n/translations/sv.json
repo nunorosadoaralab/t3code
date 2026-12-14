@@ -23308,5 +23308,28 @@
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "bfd4ecb7c3b3287e": "Öppna nedladdningssidan",
-  "f463760dbdf1e4fa": ["Uppdatera T3 Code till ", ["version"], " manuellt på den här datorn."]
+  "f463760dbdf1e4fa": ["Uppdatera T3 Code till ", ["version"], " manuellt på den här datorn."],
+  "a55e3997935f651d": "Orkestrerare",
+  "7919adcea58629f1": ["Trådar som startats av ", ["title"], ":"],
+  "536f22b18be19223": [["count"], " behöver dig"],
+  "0a6a97ccc65e3d14": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Startade ", ["count"], " tråd"],
+        "other": ["Startade ", ["count"], " trådar"]
+      }
+    ]
+  ],
+  "0d2e7b98b1e96ed2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " orkestrerare"],
+        "other": [["count"], " orkestrerare"]
+      }
+    ]
+  ]
 }

@@ -23480,5 +23480,28 @@
     "Atualize o T3 Code manualmente para a versão ",
     ["version"],
     " nesta máquina."
+  ],
+  "a55e3997935f651d": "Orquestradores",
+  "7919adcea58629f1": ["Conversas iniciadas por ", ["title"], ":"],
+  "536f22b18be19223": [["count"], " precisam de você"],
+  "0a6a97ccc65e3d14": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversa iniciada"],
+        "other": [["count"], " conversas iniciadas"]
+      }
+    ]
+  ],
+  "0d2e7b98b1e96ed2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " orquestrador"],
+        "other": [["count"], " orquestradores"]
+      }
+    ]
   ]
 }

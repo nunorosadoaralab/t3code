@@ -23167,5 +23167,29 @@
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
   "c38ec1ad5100c82e": "Manual update required",
   "bfd4ecb7c3b3287e": "Open downloads",
-  "f463760dbdf1e4fa": ["Update T3 Code to ", ["version"], " manually on this machine."]
+  "f463760dbdf1e4fa": ["Update T3 Code to ", ["version"], " manually on this machine."],
+  "a55e3997935f651d": "Orchestrators",
+  "7919adcea58629f1": ["Threads launched by ", ["title"], ":"],
+  "536f22b18be19223": [["count"], " need you"],
+  "0a6a97ccc65e3d14": [
+    "Launched ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "0d2e7b98b1e96ed2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " orchestrator"],
+        "other": [["count"], " orchestrators"]
+      }
+    ]
+  ]
 }

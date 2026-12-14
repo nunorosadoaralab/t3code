@@ -771,6 +771,10 @@ type SidebarThreadRowProps = {
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
   section?: SidebarSection | undefined;
+  // A folder row outside its project's folder, under the orchestrator that launched it.
+  showProject?: boolean | undefined;
+  // Threads this row launched that sit beside it in its orchestrator's group.
+  launchedCount?: number | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1819,6 +1823,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         className={cn(
           "list-none",
           !outline && skipOffscreenClassName,
+          // The guide that ties an orchestrator's children to it, as in a tree.
+          props.showProject === true &&
+            "relative before:pointer-events-none before:absolute before:inset-y-0 before:start-[2.375rem] before:border-s before:border-dashed before:border-sidebar-border",
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
@@ -1871,7 +1878,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
-                outline ? "ps-3" : inFolder && "ps-9",
+                outline ? "ps-3" : inFolder && (props.showProject === true ? "ps-12" : "ps-9"),
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1885,7 +1892,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder ? null : (
+            {inFolder ? (
+              props.showProject === true && props.project ? (
+                <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+              ) : null
+            ) : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -1905,6 +1916,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline ? projectFavicon : null}
             {draftIndicator}
             {title}
+            {props.launchedCount ? (
+              <span
+                className="shrink-0 text-xs tabular-nums text-secondary-label"
+                aria-label={gt`Launched ${plural(
+                  { count: props.launchedCount },
+                  {
+                    one: part`${{ count: props.launchedCount }} thread`,
+                    other: part`${{ count: props.launchedCount }} threads`,
+                  },
+                )}`}
+              >
+                +{props.launchedCount}
+              </span>
+            ) : null}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">

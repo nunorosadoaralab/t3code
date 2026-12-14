@@ -299,6 +299,13 @@ import {
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
 import {
+  ORCHESTRATORS_ROW_ID,
+  SidebarOrchestratorsHeader,
+  SidebarOrchestratorSummary,
+  sidebarOrchestratorRowId,
+} from "./sidebar/SidebarOrchestratorGroup";
+import { groupSidebarThreadsByLauncher } from "./sidebar/orchestratorGroups";
+import {
   SidebarDragBoundary,
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
@@ -467,6 +474,8 @@ function resolveDraggedSettledOrder(
   ]).map(threadShellKey);
 }
 
+const EMPTY_LAUNCHED_COUNTS: ReadonlyMap<string, number> = new Map();
+
 function routeThreadOnly(
   threads: readonly EnvironmentThreadShell[],
   routeThreadKey: string | null,
@@ -594,10 +603,51 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
+  // Boring folders give way to orchestrators: a thread launched with t3_thread_launch sits
+  // under the thread that launched it, whatever its project.
+  const launches =
+    folderGroups === null
+      ? null
+      : groupSidebarThreadsByLauncher(partition.visibleThreads, activeThreads);
+  // Open unless closed by hand: the legacy "all folders closed" default would hide what needs you.
+  const orchestratorsCollapsed = projectExpandedById[ORCHESTRATORS_ROW_ID] === false;
+  const orchestratorGroups = (launches?.groups ?? []).map((group) => {
+    const launcherKey = threadShellKey(group.launcher);
+    const collapsed =
+      orchestratorsCollapsed ||
+      projectExpandedById[sidebarOrchestratorRowId(launcherKey)] === false;
+    const children = collapsed
+      ? routeThreadOnly(group.children, routeRowThreadKey)
+      : group.children;
+    const launcherShown = !orchestratorsCollapsed || launcherKey === routeRowThreadKey;
+    return {
+      launcher: group.launcher,
+      launcherKey,
+      launcherShown,
+      allChildren: group.children,
+      collapsed,
+      children,
+      rows: [...(launcherShown ? [group.launcher] : []), ...children],
+    };
+  });
+  const orchestratorsHiddenThreads = orchestratorsCollapsed
+    ? orchestratorGroups
+        .flatMap((group) => [group.launcher, ...group.allChildren])
+        .filter((thread) => threadShellKey(thread) !== routeRowThreadKey)
+    : EMPTY_THREADS;
+  const liftedLauncherKeys = new Set(orchestratorGroups.map((group) => group.launcherKey));
+  const withoutLifted = (list: readonly EnvironmentThreadShell[]) =>
+    liftedLauncherKeys.size === 0
+      ? list
+      : list.filter((thread) => !liftedLauncherKeys.has(threadShellKey(thread)));
+  const folderThreads =
+    launches === null || launches.groupedKeys.size === 0
+      ? activeThreads
+      : activeThreads.filter((thread) => !launches.groupedKeys.has(threadShellKey(thread)));
   const projectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
+      : groupSidebarThreadsByProject(folderGroups, folderThreads, keepEmpty).map((folder) => {
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
@@ -622,13 +672,14 @@ function useSidebarThreads(input: {
           };
         });
   const orderedThreads = [
-    ...pinnedThreads,
+    ...withoutLifted(pinnedThreads),
+    ...orchestratorGroups.flatMap((group) => group.rows),
     ...(projectFolders === null
       ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
     ...visibleWorkingThreads,
-    ...visibleSnoozedThreads,
-    ...renderedSettledThreads,
+    ...withoutLifted(visibleSnoozedThreads),
+    ...withoutLifted(renderedSettledThreads),
   ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
@@ -677,8 +728,18 @@ function useSidebarThreads(input: {
         if (!next.delete(projectKey)) next.add(projectKey);
         return next;
       }),
-    renderedSettledThreads,
-    visibleSnoozedThreads,
+    pinnedThreads: withoutLifted(pinnedThreads),
+    orchestratorGroups,
+    orchestratorsCollapsed,
+    orchestratorsHiddenThreads,
+    launchedCountByKey: launches?.launchedCountByKey ?? EMPTY_LAUNCHED_COUNTS,
+    toggleOrchestrators: () => setProjectExpanded([ORCHESTRATORS_ROW_ID], orchestratorsCollapsed),
+    toggleOrchestratorGroup: (launcherKey: string) => {
+      const key = sidebarOrchestratorRowId(launcherKey);
+      setProjectExpanded([key], projectExpandedById[key] === false);
+    },
+    renderedSettledThreads: withoutLifted(renderedSettledThreads),
+    visibleSnoozedThreads: withoutLifted(visibleSnoozedThreads),
     visibleWorkingThreads,
     orderedThreadKeys: orderedThreads.map(threadShellKey),
     threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
@@ -1403,6 +1464,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
+    orchestratorGroups,
+    orchestratorsCollapsed,
+    orchestratorsHiddenThreads,
+    launchedCountByKey,
+    toggleOrchestrators,
+    toggleOrchestratorGroup,
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
@@ -3814,6 +3881,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
+                      showProject?: boolean,
+                      // A settled or snoozed orchestrator keeps its shelf's look in its group.
+                      shelfLook?: boolean,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -3823,13 +3893,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const outline = outlines.get(threadKey);
                       const rowVariant = outline
                         ? "outline"
-                        : folderRow
-                          ? folderRowsMultiline
-                            ? "folder-multiline"
-                            : "folder"
-                          : isCard
-                            ? "card"
-                            : "slim";
+                        : shelfLook
+                          ? "slim"
+                          : folderRow
+                            ? folderRowsMultiline
+                              ? "folder-multiline"
+                              : "folder"
+                            : isCard
+                              ? "card"
+                              : "slim";
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}
@@ -3855,6 +3927,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           activeGroup={outline?.active}
                           layout={rowLayout}
                           section={section}
+                          showProject={showProject}
+                          launchedCount={launchedCountByKey.get(threadKey)}
                           navigationParent={
                             outline?.id ??
                             folderRow ??
@@ -4051,6 +4125,62 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
+                        if (orchestratorGroups.length > 0) {
+                          items.push(
+                            <SidebarOrchestratorsHeader
+                              key="orchestrators"
+                              collapsed={orchestratorsCollapsed}
+                              count={orchestratorGroups.length}
+                              hiddenThreads={orchestratorsHiddenThreads}
+                              onToggle={toggleOrchestrators}
+                            />,
+                          );
+                        }
+                        for (const [index, group] of orchestratorGroups.entries()) {
+                          if (index > 0 && !orchestratorsCollapsed) {
+                            items.push(
+                              <li
+                                key={`orchestrator-gap:${group.launcherKey}`}
+                                aria-hidden
+                                className="h-1.5 list-none"
+                              />,
+                            );
+                          }
+                          if (group.launcherShown) {
+                            const section = sectionByThreadKey.get(group.launcherKey) ?? "active";
+                            items.push(
+                              renderThreadRow(
+                                group.launcher,
+                                section,
+                                ORCHESTRATORS_ROW_ID,
+                                false,
+                                section === "settled" || section === "snoozed",
+                              ),
+                            );
+                          }
+                          if (!orchestratorsCollapsed) {
+                            items.push(
+                              <SidebarOrchestratorSummary
+                                key={`orchestrator:${group.launcherKey}`}
+                                launcherKey={group.launcherKey}
+                                title={group.launcher.title}
+                                collapsed={group.collapsed}
+                                childThreads={group.allChildren}
+                                onToggle={toggleOrchestratorGroup}
+                              />,
+                            );
+                          }
+                          for (const thread of group.children) {
+                            items.push(
+                              renderThreadRow(
+                                thread,
+                                "active",
+                                sidebarOrchestratorRowId(group.launcherKey),
+                                true,
+                              ),
+                            );
+                          }
+                        }
                         for (const folder of projectFolders) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;

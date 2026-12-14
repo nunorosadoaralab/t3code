@@ -821,3 +821,61 @@ it.live("leaves delegated tasks out of the top-level project list", () =>
     }).pipe(Effect.provide(fixture.layer));
   }),
 );
+
+it.live("records the launching thread from the first message's sender", () =>
+  withGitRepo("launch-launched-by-", ({ repo }) => {
+    const fixture = makeLaunchFixture({ workspaceRoot: repo, runSetup: () => Effect.never });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launcher = ThreadId.make("thread:orchestrator");
+      const input = launchInput({
+        command: "command:launched-by",
+        thread: "thread:launched-by",
+        message: "Do the task",
+      });
+      const launched = yield* launches.launch({
+        ...input,
+        initialMessage: { ...input.initialMessage!, senderThreadId: launcher },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      assert.equal(
+        (yield* threads.getThreadProjection(launched.threadId)).thread.launchedByThreadId,
+        launcher,
+      );
+
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:launched-by:rename"),
+        threadId: launched.threadId,
+        title: "Renamed",
+      });
+      yield* threads.dispatch({
+        type: "thread.pin",
+        commandId: CommandId.make("command:launched-by:pin"),
+        threadId: launched.threadId,
+      });
+      const after = yield* threads.getThreadProjection(launched.threadId);
+      assert.equal(after.thread.title, "Renamed");
+      assert.isNotNull(after.thread.pinnedAt ?? null);
+      assert.equal(after.thread.launchedByThreadId, launcher);
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+it.live("leaves a thread launched without a sender unattributed", () =>
+  withGitRepo("launch-no-sender-", ({ repo }) => {
+    const fixture = makeLaunchFixture({ workspaceRoot: repo, runSetup: () => Effect.never });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launched = yield* launches.launch(
+        launchInput({ command: "command:no-sender", thread: "thread:no-sender", message: "Hi" }),
+      );
+      assert.isUndefined(
+        (yield* threads.getThreadProjection(launched.threadId)).thread.launchedByThreadId,
+      );
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);

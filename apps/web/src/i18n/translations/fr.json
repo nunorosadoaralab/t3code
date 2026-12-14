@@ -23579,5 +23579,28 @@
     "Sur cette machine, mettez T3 Code à jour manuellement vers la version ",
     ["version"],
     "."
+  ],
+  "a55e3997935f651d": "Orchestrateurs",
+  "7919adcea58629f1": ["Fils lancés par ", ["title"], " :"],
+  "536f22b18be19223": [["count"], " ont besoin de vous"],
+  "0a6a97ccc65e3d14": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil lancé"],
+        "other": [["count"], " fils lancés"]
+      }
+    ]
+  ],
+  "0d2e7b98b1e96ed2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " orchestrateur"],
+        "other": [["count"], " orchestrateurs"]
+      }
+    ]
   ]
 }

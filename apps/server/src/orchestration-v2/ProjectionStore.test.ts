@@ -16341,3 +16341,51 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }),
   );
 });
+
+it.effect("shells carry the thread that launched them", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:launched-child");
+    const launcher = ThreadId.make("thread:launcher");
+    const now = yield* DateTime.now;
+    yield* store.apply({
+      id: EventId.make("event:launched-child:thread-created"),
+      type: "thread.created",
+      threadId,
+      occurredAt: now,
+      payload: {
+        createdBy: "agent",
+        creationSource: "mcp",
+        id: threadId,
+        projectId: ProjectId.make("project:launched-child"),
+        title: "Launched child",
+        providerInstanceId,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        launchedByThreadId: launcher,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      },
+    });
+    const shells = [
+      yield* store.getThreadShell(threadId),
+      ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId)),
+      (yield* store.getShellSnapshot()).threads.find((shell) => shell.id === threadId),
+    ];
+    assert.deepEqual(
+      shells.map((shell) => shell?.launchedByThreadId),
+      [launcher, launcher, launcher],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
