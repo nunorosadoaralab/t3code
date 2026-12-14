@@ -30,21 +30,22 @@ With no repository configured, the build has no update feed (`publish = null`), 
 
 Launch the AppImage with `env T3CODE_DISABLE_AUTO_UPDATE=1 <AppImage> %U` in its `.desktop` file, as a second guard against updates.
 
-The fork and the official app share `~/.t3/userdata` and the Electron profile `~/.config/t3code-v2`, so **only one runs at a time**. Prefer using the fork alone. Running both brings two traps:
+The fork and the official app share the data folder `$T3CODE_HOME/userdata` (default `~/.t3/userdata`) and the Electron profile `~/.config/t3code-v2`, so **only one runs at a time**. If the server runs as a separate service with its own `T3CODE_HOME` (for example `t3code.service` with a drop-in), that service's folder holds the threads, and the desktop app is only a client: back up and backfill that folder, not `~/.t3`. Prefer using the fork alone. Running both brings two traps:
 
 - The official app drops `launchedByThreadId` from every thread it saves (a visit, a rename, a settle), so those threads leave their Orchestrators folder.
 - The official app updates itself. If it updates and is opened, it may migrate the database, and then the older fork can no longer open it. When a new release comes out, rebuild the fork on it **before** opening the updated official app.
 
 ## Switch from the official app
 
-1. Quit the official app. Agents running in it stop.
+1. Quit the official app, and stop the server service if there is one (`systemctl --user stop t3code.service`). Agents running in it stop.
 2. **Every time**, back up, then fill in launchers the fork could not record: threads launched before the fork, or while the official app ran, or rewritten by it. The script is safe to rerun:
    ```bash
-   mkdir -p ~/.t3/backup-orchestrators && cp ~/.t3/userdata/statev2.sqlite* ~/.t3/backup-orchestrators/
-   node scripts/fork/backfill-launched-by.ts ~/.t3/userdata/statev2.sqlite           # dry run
-   node scripts/fork/backfill-launched-by.ts ~/.t3/userdata/statev2.sqlite --apply
+   home=${T3CODE_HOME:-$HOME/.t3}
+   mkdir -p "$home/backup-orchestrators" && cp "$home"/userdata/statev2.sqlite* "$home/backup-orchestrators/"
+   node scripts/fork/backfill-launched-by.ts "$home/userdata/statev2.sqlite"           # dry run
+   node scripts/fork/backfill-launched-by.ts "$home/userdata/statev2.sqlite" --apply
    ```
-3. Open the fork.
+3. Start the server service again (it runs the build `artifacts/current` points to), then open the fork. The first start after an upgrade runs database migrations and answers 503 until they finish.
 
 To roll back, quit the fork and open the official app. The fork is built on the official app's own tag, so the database migrations are the same.
 
